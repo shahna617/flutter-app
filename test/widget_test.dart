@@ -41,6 +41,6 @@ void main() {
     // Switch to Queue tab.
     await tester.tap(find.text('Queue'));
     await tester.pumpAndSettle();
-    expect(find.text('Admin report review queue placeholder.'), findsOneWidget);
+    expect(find.text('Report queue'), findsOneWidget);
   });
 }

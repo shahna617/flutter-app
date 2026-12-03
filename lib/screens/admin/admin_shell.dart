@@ -8,6 +8,7 @@ import '../../core/widgets/app_bottom_nav.dart';
 import '../../core/widgets/app_header.dart';
 import '../../core/widgets/app_scaffold.dart';
 import '../../core/widgets/glass_card.dart';
+import 'report_list_screen.dart';
 
 /// Admin navigation shell holding the fixed bottom navigation bar and tabs.
 class AdminShell extends StatefulWidget {
@@ -53,10 +54,10 @@ class _AdminShellState extends State<AdminShell> {
       ),
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
-          _AdminHomeTab(),
-          _AdminQueueTab(),
-          _AdminAlertsTab(),
+        children: [
+          const _AdminHomeTab(),
+          ReportListScreen(),
+          const _AdminAlertsTab(),
         ],
       ),
     );
@@ -83,38 +84,6 @@ class _AdminHomeTab extends StatelessWidget {
               const SizedBox(height: AppSpacing.s8),
               Text(
                 'Admin overview tab placeholder. Real screen content will be placed here by team members.',
-                style: AppTextStyles.bodyMuted,
-              ),
-              const SizedBox(height: AppSpacing.s16),
-              _TemporaryLogoutButton(),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AdminQueueTab extends StatelessWidget {
-  const _AdminQueueTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GlassCard(
-          padding: const EdgeInsets.all(AppSpacing.cardPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Queue',
-                style: AppTextStyles.cardTitle,
-              ),
-              const SizedBox(height: AppSpacing.s8),
-              Text(
-                'Admin report review queue placeholder.',
                 style: AppTextStyles.bodyMuted,
               ),
               const SizedBox(height: AppSpacing.s16),
