@@ -1,0 +1,362 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/session/session_provider.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/filter_chips.dart';
+import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/report_card.dart';
+import '../../core/widgets/status_chip.dart';
+import '../../services/incident_service.dart' show IncidentException;
+import '../../services/reports_service.dart';
+import 'report_detail_screen.dart';
+
+/// Read-only admin report queue screen adhering to DESIGN.md sections 7 and 11.
+class ReportListScreen extends StatefulWidget {
+  const ReportListScreen({
+    super.key,
+    this.reportsService,
+  });
+
+  /// Reports service instance (can be injected for testing).
+  final ReportsService? reportsService;
+
+  @override
+  State<ReportListScreen> createState() => _ReportListScreenState();
+}
+
+class _ReportListScreenState extends State<ReportListScreen> {
+  late final ReportsService _reportsService;
+
+  static const List<String> _filters = [
+    'All',
+    'Pending',
+    'Under Review',
+    'Pending Rejection',
+    'Resolved',
+    'Rejected',
+  ];
+
+  String _selectedFilter = 'All';
+  List<AdminIncident> _incidents = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _reportsService = widget.reportsService ?? ReportsService();
+    _loadIncidents();
+    // TODO(polling): Connect periodic polling or refresh timer here.
+  }
+
+  Future<void> _loadIncidents() async {
+    final token = context.read<SessionProvider>().token;
+    if (token == null) {
+      setState(() {
+        _errorMessage = 'Your session has expired. Please log in again.';
+        _isLoading = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final incidents = await _reportsService.fetchAdminIncidents(token: token);
+      if (!mounted) return;
+      setState(() {
+        _incidents = incidents;
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } on IncidentException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Cannot reach the server. Check your internet.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  int _countPending(List<AdminIncident> incidents) {
+    return incidents.where((incident) {
+      final normalized = incident.status.trim().toLowerCase();
+      return normalized != 'resolved' && normalized != 'rejected';
+    }).length;
+  }
+
+  List<AdminIncident> _filterIncidents(List<AdminIncident> incidents) {
+    if (_selectedFilter == 'All') {
+      return incidents;
+    }
+    final target = _selectedFilter.trim().toLowerCase();
+    return incidents
+        .where((incident) => incident.status.trim().toLowerCase() == target)
+        .toList();
+  }
+
+  /// Formats date as "14 Nov" in local time without external packages.
+  String _formatDate(DateTime? dateTime) {
+    if (dateTime == null) return 'Unknown date';
+    final local = dateTime.toLocal();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${local.day} ${months[local.month - 1]}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pendingCount = _countPending(_incidents);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(
+                'Report queue',
+                style: AppTextStyles.screenTitle,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.s8),
+            StatusChip(
+              label: '$pendingCount pending',
+              style: StatusChipStyle.pending,
+            ),
+            const SizedBox(width: AppSpacing.s4),
+            _buildRefreshButton(),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sectionGap),
+        FilterChips(
+          options: _filters,
+          selected: _selectedFilter,
+          onSelected: (filter) {
+            setState(() {
+              _selectedFilter = filter;
+            });
+          },
+        ),
+        const SizedBox(height: AppSpacing.sectionGap),
+        _buildContent(),
+      ],
+    );
+  }
+
+  Widget _buildRefreshButton() {
+    return SizedBox(
+      width: AppSpacing.minTapTarget,
+      height: AppSpacing.minTapTarget,
+      child: _isLoading
+          ? const Center(
+              child: SizedBox(
+                width: AppSpacing.s20,
+                height: AppSpacing.s20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.primary,
+                ),
+              ),
+            )
+          : IconButton(
+              onPressed: _loadIncidents,
+              tooltip: 'Refresh reports',
+              padding: EdgeInsets.zero,
+              icon: const Icon(
+                Icons.refresh_outlined,
+                size: 22,
+                color: AppColors.primary,
+              ),
+            ),
+    );
+  }
+
+  Widget _buildContent() {
+    if (_isLoading && _incidents.isEmpty) {
+      return _buildLoadingSkeleton();
+    }
+
+    if (_errorMessage != null && _incidents.isEmpty) {
+      return _buildErrorCard(_errorMessage!);
+    }
+
+    if (_incidents.isEmpty) {
+      return _buildEmptyState('No incident reports yet.');
+    }
+
+    final filtered = _filterIncidents(_incidents);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_errorMessage != null) ...[
+          _buildErrorCard(_errorMessage!),
+          const SizedBox(height: AppSpacing.sectionGap),
+        ],
+        if (filtered.isEmpty)
+          _buildEmptyState('No reports in this category.')
+        else
+          for (int i = 0; i < filtered.length; i++) ...[
+            if (i > 0) const SizedBox(height: AppSpacing.sectionGap),
+            _buildReportItem(filtered[i]),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildReportItem(AdminIncident incident) {
+    final reporter = incident.reporterUsername ?? 'Unknown';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ReportCard(
+          id: '#${incident.id}',
+          date: _formatDate(incident.createdAt),
+          category: incident.category ?? 'Uncategorized',
+          location: incident.locationText ?? 'No location provided',
+          status: incident.status,
+          statusStyle: statusChipStyleFromString(incident.status),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ReportDetailScreen(incident: incident),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(
+          'Reporter: $reporter',
+          style: AppTextStyles.meta,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoadingSkeleton() {
+    return Column(
+      children: [
+        for (int i = 0; i < 3; i++) ...[
+          if (i > 0) const SizedBox(height: AppSpacing.sectionGap),
+          GlassCard(
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      width: 72,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    Container(
+                      width: 64,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.cardInnerGap),
+                Container(
+                  width: 140,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(AppRadius.inner),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.s8),
+                Container(
+                  width: 96,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoft,
+                    borderRadius: BorderRadius.circular(AppRadius.inner),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildErrorCard(String message) {
+    return GlassCard(
+      padding: const EdgeInsets.all(AppSpacing.cardPadding),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            message,
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.danger,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.s12),
+          TextButton(
+            onPressed: _isLoading ? null : _loadIncidents,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+            ),
+            child: Text(
+              'Try again',
+              style: AppTextStyles.body.copyWith(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(String message) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.s24),
+      child: Text(
+        message,
+        style: AppTextStyles.bodyMuted,
+        textAlign: TextAlign.center,
+      ),
+    );
+  }
+}
