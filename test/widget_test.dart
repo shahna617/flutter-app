@@ -1,46 +1,38 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:guardly_app/main.dart';
+import 'package:provider/provider.dart';
+
+import 'package:guardly_app/app/role_gate.dart';
+import 'package:guardly_app/core/auth/auth_service.dart';
+import 'package:guardly_app/core/session/session_provider.dart';
+import 'package:guardly_app/screens/login_screen.dart';
+
+/// Fake service: no saved login, and no real storage or network.
+class FakeAuthService extends AuthService {
+  @override
+  Future<AuthResult?> loadSavedLogin() async => null;
+
+  @override
+  Future<void> logout() async {}
+}
 
 void main() {
-  testWidgets('RoleGate and navigation smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('RoleGate shows the login screen when there is no saved login',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(
+            create: (_) =>
+                SessionProvider(authService: FakeAuthService())..restore(),
+          ),
+        ],
+        child: const MaterialApp(home: RoleGate()),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    // Verify DevRolePickerScreen is presented initially.
-    expect(find.text('Development Role Selector'), findsOneWidget);
-    expect(find.text('Continue as Student'), findsOneWidget);
-    expect(find.text('Continue as Admin'), findsOneWidget);
-
-    // Tap 'Continue as Student' and pump frames.
-    await tester.tap(find.text('Continue as Student'));
-    await tester.pumpAndSettle();
-
-    // Verify StudentShell is displayed.
-    expect(find.text('Student'), findsOneWidget);
-    expect(find.text('My reports'), findsOneWidget);
-    expect(find.text('Student home tab placeholder. Real screen content will be placed here by team members.'), findsOneWidget);
-
-    // Tap temporary logout in StudentShell.
-    await tester.tap(find.text('Log out (Temporary)').first);
-    await tester.pumpAndSettle();
-
-    // Verify we are back on DevRolePickerScreen.
-    expect(find.text('Development Role Selector'), findsOneWidget);
-
-    // Tap 'Continue as Admin' and pump frames.
-    await tester.tap(find.text('Continue as Admin'));
-    await tester.pumpAndSettle();
-
-    // Verify AdminShell is displayed.
-    expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Queue'), findsOneWidget);
-    expect(find.text('Alerts'), findsOneWidget);
-    expect(find.text('Admin overview tab placeholder. Real screen content will be placed here by team members.'), findsOneWidget);
-
-    // Switch to Queue tab.
-    await tester.tap(find.text('Queue'));
-    await tester.pumpAndSettle();
-    expect(find.text('Report queue'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 }
