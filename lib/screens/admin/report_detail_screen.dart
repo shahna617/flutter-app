@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/session/session_provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -68,7 +69,12 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
 
   bool _isVideoUrl(String url) {
     final path = (Uri.tryParse(url)?.path ?? url).toLowerCase();
-    return path.endsWith('.mp4') || path.endsWith('.mov');
+    return path.endsWith('.mp4') ||
+        path.endsWith('.mov') ||
+        path.endsWith('.webm') ||
+        path.endsWith('.3gp') ||
+        path.endsWith('.mkv') ||
+        path.endsWith('.avi');
   }
 
   void _showSessionExpiredError() {
@@ -645,31 +651,67 @@ class _MediaPreview extends StatelessWidget {
   final String url;
   final bool isVideo;
 
+  Future<void> _openVideo(BuildContext context) async {
+    var launched = false;
+    try {
+      launched = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open the video.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isVideo) {
-      return Container(
-        padding: const EdgeInsets.all(AppSpacing.s16),
-        decoration: BoxDecoration(
-          color: AppColors.primarySoft,
-          borderRadius: BorderRadius.circular(AppRadius.inner),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.videocam_outlined,
-              size: 22,
-              color: AppColors.textMuted,
-            ),
-            const SizedBox(width: AppSpacing.s12),
-            Expanded(
-              child: Text(
-                'Video attached',
-                style: AppTextStyles.bodyMuted,
+      return GestureDetector(
+        onTap: () => _openVideo(context),
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.s16),
+          decoration: BoxDecoration(
+            color: AppColors.primarySoft,
+            borderRadius: BorderRadius.circular(AppRadius.inner),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.videocam_outlined,
+                size: 22,
+                color: AppColors.textMuted,
               ),
-            ),
-          ],
+              const SizedBox(width: AppSpacing.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Video attached',
+                      style: AppTextStyles.bodyMuted,
+                    ),
+                    const SizedBox(height: AppSpacing.s4),
+                    Text(
+                      'Tap to play',
+                      style: AppTextStyles.meta,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.play_circle_outline,
+                size: 22,
+                color: AppColors.primary,
+              ),
+            ],
+          ),
         ),
       );
     }

@@ -141,7 +141,8 @@ class ReportsService {
 
   final http.Client _client;
 
-  static const Duration _timeout = Duration(seconds: 30);
+  // Render cold starts can take a while; give the backend 60 seconds.
+  static const Duration _timeout = Duration(seconds: 60);
 
   /// Fetches all incident reports for admins, sorted newest first by [AdminIncident.createdAt].
   Future<List<AdminIncident>> fetchAdminIncidents({required String token}) async {
@@ -244,15 +245,21 @@ class ReportsService {
   }
 
   Never _handleErrorResponse(int statusCode) {
-    if (statusCode == 401 || statusCode == 403) {
+    if (statusCode == 401) {
       throw const IncidentException('Your session has expired. Please log in again.');
+    }
+    if (statusCode == 403) {
+      throw const IncidentException("You don't have access to this screen.");
     }
     throw IncidentException('Server error ($statusCode).');
   }
 
   Never _handleReviewErrorResponse(int statusCode, String responseBody) {
-    if (statusCode == 401 || statusCode == 403) {
+    if (statusCode == 401) {
       throw const IncidentException('Your session has expired. Please log in again.');
+    }
+    if (statusCode == 403) {
+      throw const IncidentException("You don't have access to this screen.");
     }
     if (statusCode == 404) {
       throw const IncidentException('This report no longer exists.');

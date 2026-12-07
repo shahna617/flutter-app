@@ -2,6 +2,13 @@
     <uses-permission android:name="android.permission.CAMERA"/>
 
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Android 11+ package visibility: allow launching video URLs in a browser/app. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+    </queries>
     <application
         android:label="guardly_app"
         android:name="${applicationName}"
