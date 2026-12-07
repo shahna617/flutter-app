@@ -401,6 +401,8 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     final incident = widget.incident;
     final mediaUrl = incident.imageUrl?.trim();
     final rejectionReason = incident.rejectionReason?.trim();
+    final firstRejectedByUsername = incident.firstRejectedByUsername?.trim();
+    final secondRejectedByUsername = incident.secondRejectedByUsername?.trim();
 
     return AppScaffold(
       header: Padding(
@@ -479,7 +481,34 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                     value: rejectionReason,
                   ),
                 ],
-                // TODO(task-41): Add "Rejection needs two admins · X of 2 so far" counter here.
+                if (incident.inRejectionFlow) ...[
+                  const SizedBox(height: AppSpacing.cardInnerGap),
+                  Text(
+                    incident.rejectionCount == 1
+                        ? 'Rejection needs two admins - 1 of 2 so far'
+                        : 'Rejected by two admins',
+                    style: incident.rejectionCount == 2
+                        ? AppTextStyles.body.copyWith(color: AppColors.danger)
+                        : AppTextStyles.bodyMuted,
+                  ),
+                  if (firstRejectedByUsername != null &&
+                      firstRejectedByUsername.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.cardInnerGap),
+                    _DetailField(
+                      label: 'First rejected by',
+                      value: firstRejectedByUsername,
+                    ),
+                  ],
+                  if (incident.rejectionCount == 2 &&
+                      secondRejectedByUsername != null &&
+                      secondRejectedByUsername.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.cardInnerGap),
+                    _DetailField(
+                      label: 'Second rejected by',
+                      value: secondRejectedByUsername,
+                    ),
+                  ],
+                ],
                 if (mediaUrl != null && mediaUrl.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.cardInnerGap),
                   _MediaPreview(
@@ -527,7 +556,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (isPendingRejection) ...[
-          // TODO(task-43): Check if current admin already rejected this report.
+          // TODO(follow-up): needs the logged-in admin's id in the session to disable Reject for the first rejecter.
           Text(
             'Waiting for a second admin to reject.',
             style: AppTextStyles.bodyMuted,
