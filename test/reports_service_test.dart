@@ -182,22 +182,36 @@ void main() {
       expect(item.reporterUsername, isNull);
     });
 
-    test('maps 401 and 403 to session expired friendly message', () async {
-      for (final code in [401, 403]) {
-        final client = MockClient((request) async => http.Response('Unauthorized', code));
-        final service = ReportsService(client: client);
+    test('maps 401 to session expired friendly message', () async {
+      final client = MockClient((request) async => http.Response('Unauthorized', 401));
+      final service = ReportsService(client: client);
 
-        await expectLater(
-          service.fetchAdminIncidents(token: 'expired'),
-          throwsA(
-            isA<IncidentException>().having(
-              (e) => e.message,
-              'message',
-              'Your session has expired. Please log in again.',
-            ),
+      await expectLater(
+        service.fetchAdminIncidents(token: 'expired'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'Your session has expired. Please log in again.',
           ),
-        );
-      }
+        ),
+      );
+    });
+
+    test('maps 403 to no-access friendly message', () async {
+      final client = MockClient((request) async => http.Response('Forbidden', 403));
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.fetchAdminIncidents(token: 'forbidden'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            "You don't have access to this screen.",
+          ),
+        ),
+      );
     });
 
     test('maps timeout to friendly message without leaking raw exception', () async {
@@ -484,22 +498,36 @@ void main() {
       );
     });
 
-    test('maps 401 and 403 to session expired friendly message', () async {
-      for (final code in [401, 403]) {
-        final client = MockClient((request) async => http.Response('Unauthorized', code));
-        final service = ReportsService(client: client);
+    test('maps 401 to session expired friendly message', () async {
+      final client = MockClient((request) async => http.Response('Unauthorized', 401));
+      final service = ReportsService(client: client);
 
-        await expectLater(
-          service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
-          throwsA(
-            isA<IncidentException>().having(
-              (e) => e.message,
-              'message',
-              'Your session has expired. Please log in again.',
-            ),
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'Your session has expired. Please log in again.',
           ),
-        );
-      }
+        ),
+      );
+    });
+
+    test('maps 403 to no-access friendly message', () async {
+      final client = MockClient((request) async => http.Response('Forbidden', 403));
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            "You don't have access to this screen.",
+          ),
+        ),
+      );
     });
 
     test('maps timeout to friendly message without leaking raw exception', () async {

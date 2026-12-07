@@ -130,7 +130,7 @@ class _ReportListScreenState extends State<ReportListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pendingCount = _countPending(_incidents);
+    final openCount = _countPending(_incidents);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,7 +146,7 @@ class _ReportListScreenState extends State<ReportListScreen> {
             ),
             const SizedBox(width: AppSpacing.s8),
             StatusChip(
-              label: '$pendingCount pending',
+              label: '$openCount open',
               style: StatusChipStyle.pending,
             ),
             const SizedBox(width: AppSpacing.s4),
