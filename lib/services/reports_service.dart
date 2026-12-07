@@ -47,6 +47,19 @@ class AdminIncident {
     this.reporterUsername,
   });
 
+  int get rejectionCount {
+    switch (status.trim().toLowerCase()) {
+      case 'pending rejection':
+        return 1;
+      case 'rejected':
+        return 2;
+      default:
+        return 0;
+    }
+  }
+
+  bool get inRejectionFlow => rejectionCount > 0;
+
   /// Creates an [AdminIncident] from JSON, treating all fields except
   /// [id] and [status] as nullable.
   factory AdminIncident.fromJson(Map<String, dynamic> json) {

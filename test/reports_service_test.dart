@@ -538,4 +538,42 @@ void main() {
       );
     });
   });
+
+  group('AdminIncident rejection getters', () {
+    test('rejectionCount and inRejectionFlow reflect each status', () {
+      const pending = AdminIncident(id: 1, status: 'Pending');
+      expect(pending.rejectionCount, 0);
+      expect(pending.inRejectionFlow, isFalse);
+
+      const underReview = AdminIncident(id: 2, status: 'Under Review');
+      expect(underReview.rejectionCount, 0);
+      expect(underReview.inRejectionFlow, isFalse);
+
+      const pendingRejection = AdminIncident(id: 3, status: 'Pending Rejection');
+      expect(pendingRejection.rejectionCount, 1);
+      expect(pendingRejection.inRejectionFlow, isTrue);
+
+      const resolved = AdminIncident(id: 4, status: 'Resolved');
+      expect(resolved.rejectionCount, 0);
+      expect(resolved.inRejectionFlow, isFalse);
+
+      const rejected = AdminIncident(id: 5, status: 'Rejected');
+      expect(rejected.rejectionCount, 2);
+      expect(rejected.inRejectionFlow, isTrue);
+    });
+
+    test('rejectionCount and inRejectionFlow ignore letter case and extra spaces', () {
+      const messyPendingRejection = AdminIncident(id: 6, status: '  pending rejection  ');
+      expect(messyPendingRejection.rejectionCount, 1);
+      expect(messyPendingRejection.inRejectionFlow, isTrue);
+
+      const messyRejected = AdminIncident(id: 7, status: '  rEjEcTeD ');
+      expect(messyRejected.rejectionCount, 2);
+      expect(messyRejected.inRejectionFlow, isTrue);
+
+      const messyResolved = AdminIncident(id: 8, status: ' resolved ');
+      expect(messyResolved.rejectionCount, 0);
+      expect(messyResolved.inRejectionFlow, isFalse);
+    });
+  });
 }

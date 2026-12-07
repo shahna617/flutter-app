@@ -258,6 +258,15 @@ class _ReportListScreenState extends State<ReportListScreen> {
           'Reporter: $reporter',
           style: AppTextStyles.meta,
         ),
+        if (incident.inRejectionFlow) ...[
+          const SizedBox(height: AppSpacing.s4),
+          Text(
+            incident.rejectionCount == 1
+                ? 'Rejection needs two admins - 1 of 2 so far'
+                : 'Rejected by two admins',
+            style: AppTextStyles.meta,
+          ),
+        ],
       ],
     );
   }
