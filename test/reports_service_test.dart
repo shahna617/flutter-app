@@ -252,4 +252,290 @@ void main() {
       );
     });
   });
+
+  group('ReportsService.submitReview', () {
+    test('sends POST for approve without reason and parses 200 response', () async {
+      String? capturedMethod;
+      String? capturedPath;
+      String? capturedAuth;
+      Map<String, dynamic>? capturedBody;
+
+      final client = MockClient((request) async {
+        capturedMethod = request.method;
+        capturedPath = request.url.path;
+        capturedAuth = request.headers['Authorization'];
+        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'incident_id': 42,
+            'status': 'Resolved',
+            'rejection_count': 0,
+            'message': 'Incident report approved and resolved.',
+          }),
+          200,
+        );
+      });
+
+      final service = ReportsService(client: client);
+      final result = await service.submitReview(
+        token: 'admin-tok',
+        incidentId: 42,
+        action: 'approve',
+      );
+
+      expect(capturedMethod, 'POST');
+      expect(capturedPath, '/api/reviews/incidents/42/review/');
+      expect(capturedAuth, 'Token admin-tok');
+      expect(capturedBody, {'action': 'approve'});
+      expect(capturedBody!.containsKey('reason'), isFalse);
+
+      expect(result.incidentId, 42);
+      expect(result.status, 'Resolved');
+      expect(result.rejectionCount, 0);
+      expect(result.message, 'Incident report approved and resolved.');
+    });
+
+    test('sends POST for request_more_info without reason and parses 200 response', () async {
+      String? capturedMethod;
+      String? capturedPath;
+      String? capturedAuth;
+      Map<String, dynamic>? capturedBody;
+
+      final client = MockClient((request) async {
+        capturedMethod = request.method;
+        capturedPath = request.url.path;
+        capturedAuth = request.headers['Authorization'];
+        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'incident_id': 15,
+            'status': 'Under Review',
+            'rejection_count': 0,
+            'message': 'Incident report marked as under review requesting more info.',
+          }),
+          200,
+        );
+      });
+
+      final service = ReportsService(client: client);
+      final result = await service.submitReview(
+        token: 'admin-tok',
+        incidentId: 15,
+        action: 'request_more_info',
+      );
+
+      expect(capturedMethod, 'POST');
+      expect(capturedPath, '/api/reviews/incidents/15/review/');
+      expect(capturedAuth, 'Token admin-tok');
+      expect(capturedBody, {'action': 'request_more_info'});
+      expect(capturedBody!.containsKey('reason'), isFalse);
+
+      expect(result.incidentId, 15);
+      expect(result.status, 'Under Review');
+      expect(result.rejectionCount, 0);
+    });
+
+    test('sends POST for reject with trimmed reason and parses 200 response', () async {
+      String? capturedMethod;
+      String? capturedPath;
+      String? capturedAuth;
+      Map<String, dynamic>? capturedBody;
+
+      final client = MockClient((request) async {
+        capturedMethod = request.method;
+        capturedPath = request.url.path;
+        capturedAuth = request.headers['Authorization'];
+        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'incident_id': 7,
+            'status': 'Pending Rejection',
+            'rejection_count': 1,
+            'message': 'Rejection needs two admins - 1 of 2 so far.',
+          }),
+          200,
+        );
+      });
+
+      final service = ReportsService(client: client);
+      final result = await service.submitReview(
+        token: 'admin-tok',
+        incidentId: 7,
+        action: 'reject',
+        reason: '  Duplicate submission  ',
+      );
+
+      expect(capturedMethod, 'POST');
+      expect(capturedPath, '/api/reviews/incidents/7/review/');
+      expect(capturedAuth, 'Token admin-tok');
+      expect(capturedBody, {
+        'action': 'reject',
+        'reason': 'Duplicate submission',
+      });
+
+      expect(result.incidentId, 7);
+      expect(result.status, 'Pending Rejection');
+      expect(result.rejectionCount, 1);
+      expect(result.message, 'Rejection needs two admins - 1 of 2 so far.');
+    });
+
+    test('maps 400 and 409 detail string to IncidentException message', () async {
+      for (final code in [400, 409]) {
+        final client = MockClient((request) async {
+          return http.Response(
+            jsonEncode({'detail': 'This report is already finalized.'}),
+            code,
+          );
+        });
+        final service = ReportsService(client: client);
+
+        await expectLater(
+          service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+          throwsA(
+            isA<IncidentException>().having(
+              (e) => e.message,
+              'message',
+              'This report is already finalized.',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('maps 400 reason list error to first reason message', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'reason': ['Rejection reason may not be blank.'],
+          }),
+          400,
+        );
+      });
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'reject', reason: ''),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'Rejection reason may not be blank.',
+          ),
+        ),
+      );
+    });
+
+    test('maps 400 action list error to first action message', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'action': ['"invalid" is not a valid choice.'],
+          }),
+          400,
+        );
+      });
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'invalid'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            '"invalid" is not a valid choice.',
+          ),
+        ),
+      );
+    });
+
+    test('falls back to generic message on non-JSON 400 or 409 error body', () async {
+      for (final code in [400, 409]) {
+        final client = MockClient((request) async {
+          return http.Response('Bad Request plain text', code);
+        });
+        final service = ReportsService(client: client);
+
+        await expectLater(
+          service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+          throwsA(
+            isA<IncidentException>().having(
+              (e) => e.message,
+              'message',
+              'Please check the report and try again.',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('maps 404 to report no longer exists message', () async {
+      final client = MockClient((request) async => http.Response('Not Found', 404));
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 999, action: 'approve'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'This report no longer exists.',
+          ),
+        ),
+      );
+    });
+
+    test('maps 401 and 403 to session expired friendly message', () async {
+      for (final code in [401, 403]) {
+        final client = MockClient((request) async => http.Response('Unauthorized', code));
+        final service = ReportsService(client: client);
+
+        await expectLater(
+          service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+          throwsA(
+            isA<IncidentException>().having(
+              (e) => e.message,
+              'message',
+              'Your session has expired. Please log in again.',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('maps timeout to friendly message without leaking raw exception', () async {
+      final client = MockClient((request) async {
+        throw TimeoutException('Future not completed');
+      });
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'The server took too long to respond.',
+          ),
+        ),
+      );
+    });
+
+    test('maps network failure to friendly message without leaking raw exception', () async {
+      final client = MockClient((request) async {
+        throw const SocketException('Failed host lookup: 10.0.2.2');
+      });
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.submitReview(token: 'tok', incidentId: 1, action: 'approve'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'Cannot reach the server. Check your internet.',
+          ),
+        ),
+      );
+    });
+  });
 }

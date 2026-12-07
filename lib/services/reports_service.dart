@@ -89,6 +89,39 @@ class AdminIncident {
   }
 }
 
+/// Result returned after an admin review action succeeds.
+class ReviewResult {
+  final int incidentId;
+  final String status;
+  final int rejectionCount;
+  final String message;
+
+  const ReviewResult({
+    required this.incidentId,
+    required this.status,
+    required this.rejectionCount,
+    required this.message,
+  });
+
+  factory ReviewResult.fromJson(Map<String, dynamic> json) {
+    final incidentId = json['incident_id'];
+    final status = json['status'];
+    final rejectionCount = json['rejection_count'];
+    final message = json['message'];
+
+    if (incidentId is! num || status is! String || status.isEmpty) {
+      throw const FormatException('Unexpected review response');
+    }
+
+    return ReviewResult(
+      incidentId: incidentId.toInt(),
+      status: status,
+      rejectionCount: rejectionCount is num ? rejectionCount.toInt() : 0,
+      message: message is String ? message : '',
+    );
+  }
+}
+
 /// Fetches admin incident reports from the backend server.
 class ReportsService {
   ReportsService({http.Client? client}) : _client = client ?? http.Client();
@@ -150,10 +183,108 @@ class ReportsService {
     }
   }
 
+  /// Submits an admin review action (`approve`, `request_more_info`, or `reject`).
+  Future<ReviewResult> submitReview({
+    required String token,
+    required int incidentId,
+    required String action,
+    String? reason,
+  }) async {
+    final body = <String, dynamic>{
+      'action': action,
+    };
+    if (action == 'reject') {
+      body['reason'] = (reason ?? '').trim();
+    }
+
+    final http.Response response;
+    try {
+      response = await _client
+          .post(
+            Uri.parse('${AuthService.baseUrl}/api/reviews/incidents/$incidentId/review/'),
+            headers: {
+              'Authorization': 'Token $token',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(_timeout);
+    } on TimeoutException {
+      throw const IncidentException('The server took too long to respond.');
+    } catch (_) {
+      throw const IncidentException('Cannot reach the server. Check your internet.');
+    }
+
+    if (response.statusCode != 200) {
+      _handleReviewErrorResponse(response.statusCode, response.body);
+    }
+
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Unexpected response structure');
+      }
+      return ReviewResult.fromJson(decoded);
+    } catch (_) {
+      throw const IncidentException('Server error (unexpected response).');
+    }
+  }
+
   Never _handleErrorResponse(int statusCode) {
     if (statusCode == 401 || statusCode == 403) {
       throw const IncidentException('Your session has expired. Please log in again.');
     }
     throw IncidentException('Server error ($statusCode).');
+  }
+
+  Never _handleReviewErrorResponse(int statusCode, String responseBody) {
+    if (statusCode == 401 || statusCode == 403) {
+      throw const IncidentException('Your session has expired. Please log in again.');
+    }
+    if (statusCode == 404) {
+      throw const IncidentException('This report no longer exists.');
+    }
+    if (statusCode == 400 || statusCode == 409) {
+      throw IncidentException(_extractReviewErrorMessage(responseBody));
+    }
+    throw IncidentException('Server error ($statusCode).');
+  }
+
+  String _extractReviewErrorMessage(String responseBody) {
+    const fallback = 'Please check the report and try again.';
+    try {
+      final decoded = jsonDecode(responseBody);
+      if (decoded is! Map<String, dynamic>) {
+        return fallback;
+      }
+
+      final detail = decoded['detail'];
+      if (detail is String && detail.trim().isNotEmpty) {
+        return detail;
+      }
+
+      final reasonMessage = _firstFieldError(decoded['reason']);
+      if (reasonMessage != null) {
+        return reasonMessage;
+      }
+
+      final actionMessage = _firstFieldError(decoded['action']);
+      if (actionMessage != null) {
+        return actionMessage;
+      }
+    } catch (_) {
+      // Non-JSON error body falls back to generic message.
+    }
+    return fallback;
+  }
+
+  String? _firstFieldError(dynamic fieldValue) {
+    if (fieldValue is List && fieldValue.isNotEmpty) {
+      final first = fieldValue.first;
+      if (first is String && first.trim().isNotEmpty) {
+        return first;
+      }
+    }
+    return null;
   }
 }

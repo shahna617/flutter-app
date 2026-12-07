@@ -243,12 +243,14 @@ class _ReportListScreenState extends State<ReportListScreen> {
           location: incident.locationText ?? 'No location provided',
           status: incident.status,
           statusStyle: statusChipStyleFromString(incident.status),
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<bool>(
                 builder: (_) => ReportDetailScreen(incident: incident),
               ),
             );
+            if (!mounted) return;
+            await _loadIncidents();
           },
         ),
         const SizedBox(height: AppSpacing.s4),
