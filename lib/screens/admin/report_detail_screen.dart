@@ -206,6 +206,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
 
     final reasonController = TextEditingController();
     var sheetLoading = false;
+    String? sheetError;
 
     try {
       await showModalBottomSheet<void>(
@@ -230,7 +231,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                       child: Container(
-                        color: Colors.white.withValues(alpha: 0.90),
+                        color: AppColors.onPrimary.withValues(alpha: 0.90),
                         padding: const EdgeInsets.symmetric(
                           vertical: AppSpacing.s20,
                           horizontal: AppSpacing.s20,
@@ -253,6 +254,15 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                                 keyboardType: TextInputType.multiline,
                               ),
                               const SizedBox(height: AppSpacing.s16),
+                              if (sheetError != null) ...[
+                                Text(
+                                  sheetError!,
+                                  style: AppTextStyles.body.copyWith(
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.s12),
+                              ],
                               ValueListenableBuilder<TextEditingValue>(
                                 valueListenable: reasonController,
                                 builder: (context, value, _) {
@@ -267,6 +277,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                                                 reasonController.text.trim();
                                             setSheetState(() {
                                               sheetLoading = true;
+                                              sheetError = null;
                                             });
                                             setState(() {
                                               _isSubmitting = true;
@@ -303,27 +314,31 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                                               Navigator.of(this.context)
                                                   .pop(true);
                                             } on IncidentException catch (e) {
-                                              if (sheetContext.mounted) {
-                                                Navigator.of(sheetContext)
-                                                    .pop();
+                                              if (!sheetContext.mounted) {
+                                                return;
                                               }
+                                              setSheetState(() {
+                                                sheetLoading = false;
+                                                sheetError = e.message;
+                                              });
                                               if (!mounted) return;
                                               setState(() {
                                                 _isSubmitting = false;
                                                 _activeAction = null;
-                                                _errorMessage = e.message;
                                               });
                                             } catch (_) {
-                                              if (sheetContext.mounted) {
-                                                Navigator.of(sheetContext)
-                                                    .pop();
+                                              if (!sheetContext.mounted) {
+                                                return;
                                               }
+                                              setSheetState(() {
+                                                sheetLoading = false;
+                                                sheetError =
+                                                    'Cannot reach the server. Check your internet.';
+                                              });
                                               if (!mounted) return;
                                               setState(() {
                                                 _isSubmitting = false;
                                                 _activeAction = null;
-                                                _errorMessage =
-                                                    'Cannot reach the server. Check your internet.';
                                               });
                                             }
                                           },
@@ -409,6 +424,14 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     final rejectionReason = incident.rejectionReason?.trim();
     final firstRejectedByUsername = incident.firstRejectedByUsername?.trim();
     final secondRejectedByUsername = incident.secondRejectedByUsername?.trim();
+    final sessionUsername =
+        context.watch<SessionProvider>().username?.trim().toLowerCase();
+    final isFirstRejecter =
+        incident.status.trim().toLowerCase() == 'pending rejection' &&
+            sessionUsername != null &&
+            sessionUsername.isNotEmpty &&
+            firstRejectedByUsername != null &&
+            firstRejectedByUsername.toLowerCase() == sessionUsername;
 
     return AppScaffold(
       header: Padding(
@@ -491,7 +514,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                   const SizedBox(height: AppSpacing.cardInnerGap),
                   Text(
                     incident.rejectionCount == 1
-                        ? 'Rejection needs two admins - 1 of 2 so far'
+                        ? 'Rejection needs two admins · 1 of 2 so far'
                         : 'Rejected by two admins',
                     style: incident.rejectionCount == 2
                         ? AppTextStyles.body.copyWith(color: AppColors.danger)
@@ -524,7 +547,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                 ],
                 // TODO(task-44): Add face-match panel here.
                 const SizedBox(height: AppSpacing.s16),
-                _buildActionArea(incident.status),
+                _buildActionArea(incident.status, isFirstRejecter),
               ],
             ),
           ),
@@ -533,7 +556,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     );
   }
 
-  Widget _buildActionArea(String status) {
+  Widget _buildActionArea(String status, bool isFirstRejecter) {
     final normalizedStatus = status.trim().toLowerCase();
     final isFinal =
         normalizedStatus == 'resolved' || normalizedStatus == 'rejected';
@@ -562,9 +585,10 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (isPendingRejection) ...[
-          // TODO(follow-up): needs the logged-in admin's id in the session to disable Reject for the first rejecter.
           Text(
-            'Waiting for a second admin to reject.',
+            isFirstRejecter
+                ? 'You already rejected this report. A different admin must finish it.'
+                : 'Waiting for a second admin to reject.',
             style: AppTextStyles.bodyMuted,
           ),
           const SizedBox(height: AppSpacing.s12),
@@ -574,7 +598,9 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
             Expanded(
               child: OutlineDangerButton(
                 label: 'Reject',
-                onPressed: _isSubmitting ? null : _openRejectSheet,
+                onPressed: (_isSubmitting || isFirstRejecter)
+                    ? null
+                    : _openRejectSheet,
               ),
             ),
             const SizedBox(width: AppSpacing.s12),

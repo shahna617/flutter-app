@@ -20,10 +20,12 @@ class SessionProvider extends ChangeNotifier {
 
   UserRole? _role;
   String? _token;
+  String? _username;
   bool _isRestoring = true;
 
   UserRole? get role => _role;
   String? get token => _token;
+  String? get username => _username;
 
   /// True while the app checks for a saved login at startup.
   bool get isRestoring => _isRestoring;
@@ -36,6 +38,7 @@ class SessionProvider extends ChangeNotifier {
     if (saved != null) {
       _token = saved.token;
       _role = saved.role;
+      _username = saved.username;
     }
     _isRestoring = false;
     notifyListeners();
@@ -46,6 +49,7 @@ class SessionProvider extends ChangeNotifier {
     final result = await _authService.login(username, password);
     _token = result.token;
     _role = result.role;
+    _username = result.username;
     notifyListeners();
   }
 
@@ -59,6 +63,7 @@ class SessionProvider extends ChangeNotifier {
     await _authService.logout();
     _token = null;
     _role = null;
+    _username = null;
     notifyListeners();
   }
 }

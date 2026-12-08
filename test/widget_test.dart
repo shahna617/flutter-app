@@ -20,7 +20,7 @@ class FakeAuthService implements AuthService {
       throw const AuthException('Invalid username or password.');
     }
     final role = username == 'admin1' ? UserRole.admin : UserRole.student;
-    return AuthResult(token: 'fake-token', role: role);
+    return AuthResult(token: 'fake-token', role: role, username: username);
   }
 
   @override
