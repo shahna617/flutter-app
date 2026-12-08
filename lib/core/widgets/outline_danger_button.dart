@@ -5,7 +5,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_text_styles.dart';
 
 /// Destructive outline button from DESIGN.md section 7:
-/// height 48, pill shape, 1.5 danger border, danger text.
+/// height 52, pill shape, 1.5 danger border, danger text.
 class OutlineDangerButton extends StatelessWidget {
   const OutlineDangerButton({
     super.key,
@@ -31,7 +31,7 @@ class OutlineDangerButton extends StatelessWidget {
 
     return SizedBox(
       width: double.infinity,
-      height: 48,
+      height: AppSpacing.buttonHeight,
       child: OutlinedButton(
         onPressed: enabled ? onPressed : null,
         style: OutlinedButton.styleFrom(

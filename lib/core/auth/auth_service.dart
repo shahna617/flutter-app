@@ -10,8 +10,13 @@ import '../session/session_provider.dart';
 class AuthResult {
   final String token;
   final UserRole role;
+  final String username;
 
-  const AuthResult({required this.token, required this.role});
+  const AuthResult({
+    required this.token,
+    required this.role,
+    required this.username,
+  });
 }
 
 /// Error with a message that is safe to show to the user.
@@ -46,6 +51,7 @@ class AuthService {
 
   static const String _tokenKey = 'auth_token';
   static const String _roleKey = 'auth_role';
+  static const String _usernameKey = 'auth_username';
 
   /// Logs in, saves the token, and returns the token and role.
   Future<AuthResult> login(String username, String password) async {
@@ -84,15 +90,21 @@ class AuthService {
 
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _roleKey, value: role.name);
-    return AuthResult(token: token, role: role);
+    await _storage.write(key: _usernameKey, value: username);
+    return AuthResult(token: token, role: role, username: username);
   }
 
   /// Returns the saved login (if any) so the user stays logged in.
   Future<AuthResult?> loadSavedLogin() async {
     final token = await _storage.read(key: _tokenKey);
     final role = _parseRole(await _storage.read(key: _roleKey));
+    final username = await _storage.read(key: _usernameKey);
     if (token == null || role == null) return null;
-    return AuthResult(token: token, role: role);
+    return AuthResult(
+      token: token,
+      role: role,
+      username: username ?? '',
+    );
   }
 
   Future<String?> getToken() => _storage.read(key: _tokenKey);
@@ -114,6 +126,7 @@ class AuthService {
     }
     await _storage.delete(key: _tokenKey);
     await _storage.delete(key: _roleKey);
+    await _storage.delete(key: _usernameKey);
   }
 
   UserRole? _parseRole(String? value) {
