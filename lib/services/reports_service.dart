@@ -60,6 +60,15 @@ class AdminIncident {
 
   bool get inRejectionFlow => rejectionCount > 0;
 
+  String get displayReporter {
+    if (isAnonymous == true) return 'Anonymous Student';
+    final username = reporterUsername;
+    if (username != null && username.trim().isNotEmpty) {
+      return username;
+    }
+    return 'Unknown';
+  }
+
   /// Creates an [AdminIncident] from JSON, treating all fields except
   /// [id] and [status] as nullable.
   factory AdminIncident.fromJson(Map<String, dynamic> json) {

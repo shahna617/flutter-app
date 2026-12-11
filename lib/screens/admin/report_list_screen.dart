@@ -231,7 +231,7 @@ class _ReportListScreenState extends State<ReportListScreen> {
   }
 
   Widget _buildReportItem(AdminIncident incident) {
-    final reporter = incident.reporterUsername ?? 'Unknown';
+    final reporter = incident.displayReporter;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
