@@ -604,4 +604,68 @@ void main() {
       expect(messyResolved.inRejectionFlow, isFalse);
     });
   });
+
+  group('AdminIncident.displayReporter', () {
+    test('returns Anonymous Student when isAnonymous is true even with real username', () {
+      const incident = AdminIncident(
+        id: 1,
+        status: 'Pending',
+        isAnonymous: true,
+        reportedBy: 99,
+        reporterUsername: 'student_alice',
+      );
+
+      expect(incident.displayReporter, 'Anonymous Student');
+    });
+
+    test('returns reporterUsername for non-anonymous reports', () {
+      const named = AdminIncident(
+        id: 2,
+        status: 'Pending',
+        isAnonymous: false,
+        reporterUsername: 'student_bob',
+      );
+      const nullAnonFlag = AdminIncident(
+        id: 3,
+        status: 'Pending',
+        isAnonymous: null,
+        reporterUsername: 'student_carol',
+      );
+
+      expect(named.displayReporter, 'student_bob');
+      expect(nullAnonFlag.displayReporter, 'student_carol');
+    });
+
+    test('returns Unknown when reporterUsername is null, empty, or blank', () {
+      const nullUser = AdminIncident(id: 4, status: 'Pending', isAnonymous: false);
+      const emptyUser = AdminIncident(
+        id: 5,
+        status: 'Pending',
+        isAnonymous: false,
+        reporterUsername: '',
+      );
+      const blankUser = AdminIncident(
+        id: 6,
+        status: 'Pending',
+        isAnonymous: false,
+        reporterUsername: '   ',
+      );
+
+      expect(nullUser.displayReporter, 'Unknown');
+      expect(emptyUser.displayReporter, 'Unknown');
+      expect(blankUser.displayReporter, 'Unknown');
+    });
+
+    test('fromJson with is_anonymous true and real reporter_username gives Anonymous Student', () {
+      final incident = AdminIncident.fromJson({
+        'id': 7,
+        'status': 'Pending',
+        'is_anonymous': true,
+        'reported_by': 123,
+        'reporter_username': 'real_student_name',
+      });
+
+      expect(incident.displayReporter, 'Anonymous Student');
+    });
+  });
 }

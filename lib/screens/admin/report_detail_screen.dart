@@ -496,7 +496,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                 const SizedBox(height: AppSpacing.cardInnerGap),
                 _DetailField(
                   label: 'Reporter',
-                  value: incident.reporterUsername ?? 'Unknown',
+                  value: incident.displayReporter,
                 ),
                 const SizedBox(height: AppSpacing.cardInnerGap),
                 _DetailField(
