@@ -144,6 +144,43 @@ class ReviewResult {
   }
 }
 
+/// Result returned by polling the admin incident list endpoint.
+class AdminPollResult {
+  final List<AdminIncident> incidents;
+  final String? serverTime;
+
+  const AdminPollResult({
+    required this.incidents,
+    this.serverTime,
+  });
+}
+
+int _compareAdminIncidentsNewestFirst(AdminIncident a, AdminIncident b) {
+  final aDate = a.createdAt;
+  final bDate = b.createdAt;
+  if (aDate == null && bDate == null) return 0;
+  if (aDate == null) return 1;
+  if (bDate == null) return -1;
+  return bDate.compareTo(aDate);
+}
+
+/// Merges [updates] into [existing] by id and returns a new list sorted newest
+/// first by [AdminIncident.createdAt] without mutating either input list.
+List<AdminIncident> mergeAdminIncidents(
+  List<AdminIncident> existing,
+  List<AdminIncident> updates,
+) {
+  final byId = <int, AdminIncident>{
+    for (final incident in existing) incident.id: incident,
+  };
+  for (final incident in updates) {
+    byId[incident.id] = incident;
+  }
+  final merged = byId.values.toList();
+  merged.sort(_compareAdminIncidentsNewestFirst);
+  return merged;
+}
+
 /// Fetches admin incident reports from the backend server.
 class ReportsService {
   ReportsService({http.Client? client}) : _client = client ?? http.Client();
@@ -152,6 +189,7 @@ class ReportsService {
 
   // Render cold starts can take a while; give the backend 60 seconds.
   static const Duration _timeout = Duration(seconds: 60);
+  static const Duration _pollTimeout = Duration(seconds: 30);
 
   /// Fetches all incident reports for admins, sorted newest first by [AdminIncident.createdAt].
   Future<List<AdminIncident>> fetchAdminIncidents({required String token}) async {
@@ -176,8 +214,52 @@ class ReportsService {
       _handleErrorResponse(response.statusCode);
     }
 
+    return _parseAdminIncidentList(response.body);
+  }
+
+  /// Polls admin incident reports, optionally filtering by [updatedAfter], and
+  /// returns both the parsed incidents and the `X-Server-Time` header value.
+  Future<AdminPollResult> pollAdminIncidents({
+    required String token,
+    String? updatedAfter,
+  }) async {
+    final baseUri = Uri.parse('${AuthService.baseUrl}/api/incidents/admin/');
+    final uri = updatedAfter != null
+        ? baseUri.replace(queryParameters: {'updated_after': updatedAfter})
+        : baseUri;
+
+    final http.Response response;
     try {
-      final decoded = jsonDecode(response.body);
+      response = await _client
+          .get(
+            uri,
+            headers: {
+              'Authorization': 'Token $token',
+              'Content-Type': 'application/json',
+            },
+          )
+          .timeout(_pollTimeout);
+    } on TimeoutException {
+      throw const IncidentException('The server took too long to respond.');
+    } catch (_) {
+      throw const IncidentException('Cannot reach the server. Check your internet.');
+    }
+
+    if (response.statusCode != 200) {
+      _handleErrorResponse(response.statusCode);
+    }
+
+    final incidents = _parseAdminIncidentList(response.body);
+    final serverTime = _extractHeaderCaseInsensitive(
+      response.headers,
+      'x-server-time',
+    );
+    return AdminPollResult(incidents: incidents, serverTime: serverTime);
+  }
+
+  List<AdminIncident> _parseAdminIncidentList(String responseBody) {
+    try {
+      final decoded = jsonDecode(responseBody);
       final List<dynamic> items;
       if (decoded is List) {
         items = decoded;
@@ -191,19 +273,25 @@ class ReportsService {
           .map((item) => AdminIncident.fromJson(item as Map<String, dynamic>))
           .toList();
 
-      incidents.sort((a, b) {
-        final aDate = a.createdAt;
-        final bDate = b.createdAt;
-        if (aDate == null && bDate == null) return 0;
-        if (aDate == null) return 1;
-        if (bDate == null) return -1;
-        return bDate.compareTo(aDate);
-      });
-
+      incidents.sort(_compareAdminIncidentsNewestFirst);
       return incidents;
     } catch (_) {
       throw const IncidentException('Server error (unexpected response).');
     }
+  }
+
+  String? _extractHeaderCaseInsensitive(
+    Map<String, String> headers,
+    String targetName,
+  ) {
+    final normalizedTarget = targetName.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == normalizedTarget) {
+        final trimmed = entry.value.trim();
+        return trimmed.isNotEmpty ? trimmed : null;
+      }
+    }
+    return null;
   }
 
   /// Submits an admin review action (`approve`, `request_more_info`, or `reject`).

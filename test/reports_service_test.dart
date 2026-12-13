@@ -668,4 +668,161 @@ void main() {
       expect(incident.displayReporter, 'Anonymous Student');
     });
   });
+
+  group('ReportsService.pollAdminIncidents', () {
+    test('sends no query parameter when updatedAfter is null and returns serverTime', () async {
+      Uri? capturedUri;
+      String? capturedAuth;
+
+      final client = MockClient((request) async {
+        capturedUri = request.url;
+        capturedAuth = request.headers['Authorization'];
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 10,
+              'status': 'Pending',
+              'created_at': '2026-12-01T10:00:00Z',
+            },
+          ]),
+          200,
+          headers: {'x-server-time': '2026-12-01T10:05:00Z'},
+        );
+      });
+
+      final service = ReportsService(client: client);
+      final result = await service.pollAdminIncidents(token: 'poll-tok');
+
+      expect(capturedAuth, 'Token poll-tok');
+      expect(capturedUri?.path, '/api/incidents/admin/');
+      expect(capturedUri?.hasQuery, isFalse);
+      expect(result.incidents, hasLength(1));
+      expect(result.incidents.first.id, 10);
+      expect(result.serverTime, '2026-12-01T10:05:00Z');
+    });
+
+    test('encodes updatedAfter query parameter including plus sign', () async {
+      Uri? capturedUri;
+
+      final client = MockClient((request) async {
+        capturedUri = request.url;
+        return http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'id': 20,
+                'status': 'Resolved',
+                'created_at': '2026-12-01T16:18:00Z',
+              },
+            ],
+          }),
+          200,
+          headers: {'X-Server-Time': '2026-12-01T16:19:00Z'},
+        );
+      });
+
+      final service = ReportsService(client: client);
+      const timestamp = '2026-12-01T16:17:30+00:00';
+      final result = await service.pollAdminIncidents(
+        token: 'poll-tok',
+        updatedAfter: timestamp,
+      );
+
+      expect(capturedUri?.queryParameters['updated_after'], timestamp);
+      expect(capturedUri?.query, contains('%2B'));
+      expect(result.incidents.map((i) => i.id).toList(), [20]);
+      expect(result.serverTime, '2026-12-01T16:19:00Z');
+    });
+
+    test('returns null serverTime when X-Server-Time header is missing', () async {
+      final client = MockClient((request) async {
+        return http.Response(jsonEncode([]), 200);
+      });
+
+      final service = ReportsService(client: client);
+      final result = await service.pollAdminIncidents(token: 'poll-tok');
+
+      expect(result.incidents, isEmpty);
+      expect(result.serverTime, isNull);
+    });
+
+    test('maps 401 to session expired friendly message', () async {
+      final client = MockClient((request) async => http.Response('Unauthorized', 401));
+      final service = ReportsService(client: client);
+
+      await expectLater(
+        service.pollAdminIncidents(token: 'expired', updatedAfter: '2026-12-01T00:00:00Z'),
+        throwsA(
+          isA<IncidentException>().having(
+            (e) => e.message,
+            'message',
+            'Your session has expired. Please log in again.',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('mergeAdminIncidents', () {
+    test('replaces matching ids, adds new items, and sorts newest first', () {
+      final existing = [
+        AdminIncident(
+          id: 1,
+          status: 'Pending',
+          createdAt: DateTime.utc(2026, 12, 1, 9, 0),
+        ),
+        AdminIncident(
+          id: 2,
+          status: 'Pending',
+          createdAt: DateTime.utc(2026, 12, 1, 11, 0),
+        ),
+        const AdminIncident(
+          id: 4,
+          status: 'Pending',
+          createdAt: null,
+        ),
+      ];
+      final updates = [
+        AdminIncident(
+          id: 1,
+          status: 'Resolved',
+          createdAt: DateTime.utc(2026, 12, 1, 9, 0),
+        ),
+        AdminIncident(
+          id: 3,
+          status: 'Under Review',
+          createdAt: DateTime.utc(2026, 12, 1, 12, 0),
+        ),
+      ];
+
+      final merged = mergeAdminIncidents(existing, updates);
+
+      expect(merged.map((i) => i.id).toList(), [3, 2, 1, 4]);
+      expect(merged.firstWhere((i) => i.id == 1).status, 'Resolved');
+      expect(merged.firstWhere((i) => i.id == 3).status, 'Under Review');
+    });
+
+    test('keeps existing items on empty update list and does not mutate inputs', () {
+      final existing = [
+        AdminIncident(
+          id: 1,
+          status: 'Pending',
+          createdAt: DateTime.utc(2026, 12, 1, 8, 0),
+        ),
+        AdminIncident(
+          id: 2,
+          status: 'Under Review',
+          createdAt: DateTime.utc(2026, 12, 1, 10, 0),
+        ),
+      ];
+      final updates = <AdminIncident>[];
+
+      final merged = mergeAdminIncidents(existing, updates);
+
+      expect(merged.map((i) => i.id).toList(), [2, 1]);
+      expect(existing.map((i) => i.id).toList(), [1, 2]);
+      expect(updates, isEmpty);
+      expect(identical(merged, existing), isFalse);
+    });
+  });
 }

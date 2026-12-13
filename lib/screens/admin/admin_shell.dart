@@ -56,7 +56,7 @@ class _AdminShellState extends State<AdminShell> {
         index: _currentIndex,
         children: [
           const _AdminHomeTab(),
-          ReportListScreen(),
+          ReportListScreen(isActive: _currentIndex == 1),
           const _AdminAlertsTab(),
         ],
       ),
