@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -13,23 +15,29 @@ import '../../services/incident_service.dart' show IncidentException;
 import '../../services/reports_service.dart';
 import 'report_detail_screen.dart';
 
-/// Read-only admin report queue screen adhering to DESIGN.md sections 7 and 11.
+/// Admin report queue screen adhering to DESIGN.md sections 7 and 11.
 class ReportListScreen extends StatefulWidget {
   const ReportListScreen({
     super.key,
     this.reportsService,
+    this.isActive = true,
   });
 
   /// Reports service instance (can be injected for testing).
   final ReportsService? reportsService;
 
+  /// Whether this tab is currently visible/active in the admin shell.
+  final bool isActive;
+
   @override
   State<ReportListScreen> createState() => _ReportListScreenState();
 }
 
-class _ReportListScreenState extends State<ReportListScreen> {
+class _ReportListScreenState extends State<ReportListScreen>
+    with WidgetsBindingObserver {
   late final ReportsService _reportsService;
 
+  static const Duration _pollInterval = Duration(seconds: 5);
   static const List<String> _filters = [
     'All',
     'Pending',
@@ -43,28 +51,97 @@ class _ReportListScreenState extends State<ReportListScreen> {
   List<AdminIncident> _incidents = [];
   bool _isLoading = true;
   String? _errorMessage;
+  Timer? _pollTimer;
+  String? _lastServerTime;
+  bool _isLoadInFlight = false;
+  bool _isPollInFlight = false;
+  int _loadEpoch = 0;
+  bool _isDetailOpen = false;
+  bool _isInForeground = true;
+  bool _hasAuthError = false;
+
+  bool get _isRequestInFlight => _isLoadInFlight || _isPollInFlight;
+
+  bool get _shouldPoll =>
+      widget.isActive &&
+      _isInForeground &&
+      mounted &&
+      !_isDetailOpen &&
+      !_hasAuthError;
 
   @override
   void initState() {
     super.initState();
     _reportsService = widget.reportsService ?? ReportsService();
+    WidgetsBinding.instance.addObserver(this);
     _loadIncidents();
-    // TODO(polling): Connect periodic polling or refresh timer here.
+    if (_shouldPoll) {
+      _pollTimer = Timer.periodic(_pollInterval, (_) => _pollTick());
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _syncPolling(immediatePollOnStart: widget.isActive);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final inForeground = state == AppLifecycleState.resumed;
+    if (inForeground == _isInForeground) return;
+    _isInForeground = inForeground;
+    _syncPolling(immediatePollOnStart: inForeground);
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _syncPolling({bool immediatePollOnStart = false}) {
+    if (_shouldPoll) {
+      final wasStopped = _pollTimer == null;
+      _pollTimer ??= Timer.periodic(_pollInterval, (_) => _pollTick());
+      if (wasStopped && immediatePollOnStart) {
+        _pollTick();
+      }
+    } else {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
+  bool _isAuthErrorMessage(String message) {
+    return message == 'Your session has expired. Please log in again.' ||
+        message == "You don't have access to this screen.";
   }
 
   Future<void> _loadIncidents() async {
+    if (_isLoadInFlight) return;
+
     final token = context.read<SessionProvider>().token;
     if (token == null) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Your session has expired. Please log in again.';
         _isLoading = false;
+        _hasAuthError = true;
       });
+      _syncPolling();
       return;
     }
 
+    _isLoadInFlight = true;
+    _loadEpoch++;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _hasAuthError = false;
     });
 
     try {
@@ -72,21 +149,78 @@ class _ReportListScreenState extends State<ReportListScreen> {
       if (!mounted) return;
       setState(() {
         _incidents = incidents;
+        _lastServerTime = null;
         _isLoading = false;
         _errorMessage = null;
+        _hasAuthError = false;
       });
+      _syncPolling();
     } on IncidentException catch (e) {
       if (!mounted) return;
+      final isAuthFailure = _isAuthErrorMessage(e.message);
       setState(() {
         _errorMessage = e.message;
         _isLoading = false;
+        _hasAuthError = isAuthFailure;
       });
+      _syncPolling();
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _errorMessage = 'Cannot reach the server. Check your internet.';
         _isLoading = false;
       });
+    } finally {
+      _isLoadInFlight = false;
+    }
+  }
+
+  Future<void> _pollTick() async {
+    if (!_shouldPoll || _isRequestInFlight) return;
+
+    final token = context.read<SessionProvider>().token;
+    if (token == null) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Your session has expired. Please log in again.';
+        _hasAuthError = true;
+      });
+      _syncPolling();
+      return;
+    }
+
+    _isPollInFlight = true;
+    final epoch = _loadEpoch;
+    final usedIncremental = _lastServerTime != null;
+
+    try {
+      final result = await _reportsService.pollAdminIncidents(
+        token: token,
+        updatedAfter: _lastServerTime,
+      );
+      if (!mounted || epoch != _loadEpoch) return;
+      setState(() {
+        _incidents = usedIncremental
+            ? mergeAdminIncidents(_incidents, result.incidents)
+            : result.incidents;
+        if (result.serverTime != null) {
+          _lastServerTime = result.serverTime;
+        }
+      });
+    } on IncidentException catch (e) {
+      if (!mounted || epoch != _loadEpoch) return;
+      if (_isAuthErrorMessage(e.message)) {
+        setState(() {
+          _hasAuthError = true;
+          _errorMessage = 'Your session has expired. Please log in again.';
+        });
+        _syncPolling();
+      }
+      // Failed polls are otherwise silent and retry on the next tick.
+    } catch (_) {
+      // Failed polls are silent and retry on the next tick.
+    } finally {
+      _isPollInFlight = false;
     }
   }
 
@@ -244,13 +378,18 @@ class _ReportListScreenState extends State<ReportListScreen> {
           status: incident.status,
           statusStyle: statusChipStyleFromString(incident.status),
           onTap: () async {
+            _isDetailOpen = true;
+            _syncPolling();
             await Navigator.of(context).push(
               MaterialPageRoute<bool>(
                 builder: (_) => ReportDetailScreen(incident: incident),
               ),
             );
+            _isDetailOpen = false;
             if (!mounted) return;
             await _loadIncidents();
+            if (!mounted) return;
+            _syncPolling();
           },
         ),
         const SizedBox(height: AppSpacing.s4),
