@@ -11,6 +11,7 @@ class StudentEmbedding {
   final int id;
   final String name;
   final String registerNumber;
+  final String department;
   final List<double> embedding;
 
   const StudentEmbedding({
@@ -18,6 +19,7 @@ class StudentEmbedding {
     required this.name,
     required this.registerNumber,
     required this.embedding,
+    this.department = '',
   });
 }
 
@@ -85,6 +87,7 @@ class EmbeddingsCacheService {
         id: map['id'] as int,
         name: map['name'] as String,
         registerNumber: map['register_number'] as String,
+        department: (map['department'] as String?) ?? '',
         embedding: numbers,
       ));
     }
