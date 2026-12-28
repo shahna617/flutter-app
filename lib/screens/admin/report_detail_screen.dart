@@ -17,6 +17,7 @@ import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../services/incident_service.dart' show IncidentException;
 import '../../services/reports_service.dart';
+import 'face_match_panel.dart';
 
 /// Detail and review action screen for a single [AdminIncident].
 class ReportDetailScreen extends StatefulWidget {
@@ -545,7 +546,12 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                     isVideo: _isVideoUrl(mediaUrl),
                   ),
                 ],
-                // TODO(task-44): Add face-match panel here.
+                if (mediaUrl != null &&
+                    mediaUrl.isNotEmpty &&
+                    !_isVideoUrl(mediaUrl)) ...[
+                  const SizedBox(height: AppSpacing.cardInnerGap),
+                  FaceMatchPanel(imageUrl: mediaUrl),
+                ],
                 const SizedBox(height: AppSpacing.s16),
                 _buildActionArea(incident.status, isFirstRejecter),
               ],
